@@ -3,7 +3,10 @@ pyproject.toml
 src/omnisearch/__init__.py
 src/omnisearch/config.py
 src/omnisearch/models.py
+src/omnisearch/ingestion/chunking.py
+src/omnisearch/ingestion/extraction.py
 src/omnisearch/ingestion/loaders.py
+src/omnisearch/ingestion/preprocessing.py
 src/omnisearch_ai.egg-info/PKG-INFO
 src/omnisearch_ai.egg-info/SOURCES.txt
 src/omnisearch_ai.egg-info/dependency_links.txt

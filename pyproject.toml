@@ -11,6 +11,9 @@ requires-python = ">=3.11"
 dependencies = [
     "python-dotenv",
     "PyMuPDF",
+    "langchain-text-splitters",
+    "Pillow",
+    "pytesseract",
 ]
 
 [project.optional-dependencies]

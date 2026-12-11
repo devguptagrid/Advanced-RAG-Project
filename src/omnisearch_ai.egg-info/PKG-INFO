@@ -6,6 +6,7 @@ Requires-Python: >=3.11
 Description-Content-Type: text/markdown
 Requires-Dist: python-dotenv
 Requires-Dist: PyMuPDF
+Requires-Dist: langchain-text-splitters
 Provides-Extra: dev
 Requires-Dist: pytest; extra == "dev"
 
