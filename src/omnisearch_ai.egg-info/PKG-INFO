@@ -5,6 +5,7 @@ Summary: A learning prototype for advanced retrieval-augmented generation
 Requires-Python: >=3.11
 Description-Content-Type: text/markdown
 Requires-Dist: python-dotenv
+Requires-Dist: PyMuPDF
 Provides-Extra: dev
 Requires-Dist: pytest; extra == "dev"
 
@@ -18,4 +19,23 @@ The finished prototype will let you upload documents, build indexes, choose a re
 
 ## Current phase
 
-Phase 1 establishes the Python package, configuration, and data types shared by ingestion, retrieval, and answer generation. We’ll add setup and test instructions as those pieces become runnable.
+Phase 1 provides the Python package, local configuration, and data types shared by ingestion, retrieval, and answer generation. The next phase adds text and PDF ingestion.
+
+## Local setup
+
+From the project directory, run these commands on macOS or Linux with Python 3.11 or newer.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+```
+
+The editable install picks up changes under `src/` as you work. The `dev` extra installs pytest. If you need a local configuration override later, copy `.env.example` to `.env` and fill in the setting you need.
+
+## Run the tests
+
+```sh
+.venv/bin/python -m pytest -q
+```
+
+The Phase 1 tests check that chunks retain their source information, search hits point back to those chunks, trace events describe what ran, and local configuration follows the expected precedence rules.
