@@ -1,0 +1,21 @@
+Metadata-Version: 2.4
+Name: omnisearch-ai
+Version: 0.1.0
+Summary: A learning prototype for advanced retrieval-augmented generation
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: python-dotenv
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+
+# OmniSearch AI
+
+OmniSearch AI is a local research and learning project for advanced retrieval-augmented generation (RAG). It uses Python for document processing, retrieval, and answer generation, with a Streamlit interface planned for exploring the pipeline.
+
+## What we’re building
+
+The finished prototype will let you upload documents, build indexes, choose a retrieval method, and ask questions. Each answer will show source citations, retrieved evidence, and a trace of the retrieval steps.
+
+## Current phase
+
+Phase 1 establishes the Python package, configuration, and data types shared by ingestion, retrieval, and answer generation. We’ll add setup and test instructions as those pieces become runnable.
