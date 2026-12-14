@@ -5,11 +5,12 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class SourceReference:
-    """Identify an uploaded document and, when applicable, its 1-based page."""
+    """Identify an uploaded document and an optional page or region within it."""
 
     document_id: str
     filename: str
     page_number: int | None = None
+    bbox: tuple[float, float, float, float] | None = None
 
     def __post_init__(self) -> None:
         if self.page_number is not None and self.page_number < 1:

@@ -8,7 +8,7 @@ The finished prototype will let you upload documents, build indexes, choose a re
 
 ## Current phase
 
-The Python package now supports batch ingestion of UTF-8 text files and PDFs with a text layer. Each chunk retains its filename and, for PDFs, its page number. Scanned pages will be handled in the OCR phase.
+The Python package supports batch ingestion of UTF-8 text files, PDFs, PNGs, and JPEGs. Each chunk retains its filename and, for PDFs, its page number.
 
 ## Local setup
 
@@ -19,36 +19,24 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'
 ```
 
-The editable install picks up changes under `src/` as you work. The `dev` extra installs pytest. If you need a local configuration override later, copy `.env.example` to `.env` and fill in the setting you need.
+The editable install picks up changes under `src/` as you work. The `dev` extra installs pytest.
+
+OCR uses PyMuPDF with Tesseract language data. On macOS with Homebrew, `brew install tesseract` supplies the English data. If PyMuPDF cannot find it, copy `.env.example` to `.env` and set `OMNISEARCH_TESSDATA_DIR` to the directory containing `eng.traineddata`.
 
 ## Try document ingestion
 
-From the project directory, replace `report.pdf` and `notes.txt` with paths to one or more local files.
+Set `PDF_PATH` near the top of `inspect_ingestion.py` to the file you want to inspect. The script accepts any of the supported formats. Run it from the project directory.
 
 ```sh
-.venv/bin/python - report.pdf notes.txt <<'PY'
-import sys
-from pathlib import Path
-
-from omnisearch.ingestion.service import ingest_documents
-
-paths = map(Path, sys.argv[1:])
-uploads = ((path.name, path.read_bytes()) for path in paths)
-result = ingest_documents(uploads)
-
-for chunk in result.chunks:
-    source = chunk.source
-    location = source.filename
-    if source.page_number is not None:
-        location += f", page {source.page_number}"
-    print(f"[{location}] {chunk.text}\n")
-
-for issue in result.issues:
-    print(f"{issue.level}: {issue.filename}: {issue.message}", file=sys.stderr)
-PY
+.venv/bin/python inspect_ingestion.py
 ```
 
-The default splitter uses recursive character splitting with an 800-character limit per chunk. To try fixed-word windows, add these imports and replace the `result` assignment in the example.
+The script prints each chunk's text, filename, and PDF page number when available.
+
+- A PDF page with selectable text uses its existing text layer. A page with images and no selectable text uses OCR. Standalone PNGs and JPEGs also use OCR.
+- A PDF table with visible grid lines and selectable text can produce extra chunks labeled by column, such as `Service: API | Port: 8080`. Scanned tables go through OCR as page text.
+
+The default splitter uses recursive character splitting with an 800-character limit per chunk. To try fixed-word windows, add these imports to the script and use the configured splitter in its ingestion call.
 
 ```python
 from functools import partial
@@ -56,7 +44,7 @@ from functools import partial
 from omnisearch.ingestion.chunking import chunk_text
 
 splitter = partial(chunk_text, chunk_size=200, overlap=40)
-result = ingest_documents(uploads, splitter=splitter)
+result = ingest_documents([(PDF_PATH.name, content)], splitter=splitter)
 ```
 
 ## Run the tests
@@ -65,4 +53,4 @@ result = ingest_documents(uploads, splitter=splitter)
 .venv/bin/python -m pytest -q
 ```
 
-The tests cover source references, ranked results, configuration, text extraction, chunk boundaries, and how batch ingestion handles duplicate or unreadable files.
+The tests cover source references, configuration, text extraction, OCR routing, table rows, chunk boundaries, and how batch ingestion handles duplicate or unreadable files.

@@ -6,7 +6,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from omnisearch.ingestion.extraction import ExtractedText
 from omnisearch.ingestion.preprocessing import normalize_text
-from omnisearch.models import Chunk, SourceReference
+from omnisearch.models import Chunk
 
 
 def chunk_text(
@@ -27,7 +27,7 @@ def chunk_text(
         past_last_word = min(first_word + chunk_size, len(words))
         start = words[first_word].start()
         end = words[past_last_word - 1].end()
-        chunks.append(_make_chunk(text, start, end, extracted.source))
+        chunks.append(_make_chunk(text, start, end, extracted))
 
         # Once a window reaches the end, another window would only repeat text.
         if past_last_word == len(words):
@@ -63,12 +63,16 @@ def chunk_text_recursively(
         if start == -1:
             raise ValueError("Could not locate a split chunk in its source text.")
         end = start + len(piece)
-        chunks.append(_make_chunk(text, start, end, extracted.source))
+        chunks.append(_make_chunk(text, start, end, extracted))
         previous_start, previous_end = start, end
     return chunks
 
 
-def _make_chunk(text: str, start: int, end: int, source: SourceReference) -> Chunk:
+def _make_chunk(text: str, start: int, end: int, extracted: ExtractedText) -> Chunk:
+    source = extracted.source
     source_location = source.page_number if source.page_number is not None else "file"
-    chunk_id = f"{source.document_id}:{source_location}:{start}:{end}"
+    source_id = f"{source.document_id}:{source_location}"
+    if extracted.section_id is not None:
+        source_id = f"{source_id}:{extracted.section_id}"
+    chunk_id = f"{source_id}:{start}:{end}"
     return Chunk(chunk_id, text[start:end], source)
