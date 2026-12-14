@@ -4,6 +4,7 @@ import pymupdf
 import pytest
 
 from omnisearch.ingestion.chunking import chunk_text, chunk_text_recursively
+from omnisearch.ingestion import extraction
 from omnisearch.ingestion.extraction import ExtractedText, extract_text
 from omnisearch.ingestion.loaders import load_document
 from omnisearch.ingestion.preprocessing import normalize_text
@@ -55,7 +56,7 @@ def test_batch_keeps_valid_uploads_and_reports_file_issues(sample_pdf: bytes) ->
         ("invalid.txt", b"\xff"),
         ("blank.txt", b" \n"),
         ("notes.txt", b"Text evidence"),
-        ("image.png", b"unsupported"),
+        ("image.gif", b"unsupported"),
     ])
 
     assert [(chunk.text, chunk.source.page_number) for chunk in result.chunks] == [
@@ -67,7 +68,7 @@ def test_batch_keeps_valid_uploads_and_reports_file_issues(sample_pdf: bytes) ->
         ("broken.pdf", "error"),
         ("invalid.txt", "error"),
         ("blank.txt", "warning"),
-        ("image.png", "error"),
+        ("image.gif", "error"),
     ]
 
 
@@ -118,3 +119,49 @@ def test_invalid_splitter_settings_reach_caller() -> None:
 
     with pytest.raises(ValueError, match="Overlap"):
         ingest_documents([("notes.txt", b"some words")], splitter=splitter)
+
+
+def test_batch_routes_scanned_pdf_page_to_ocr(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pymupdf.open() as pdf:
+        native_page = pdf.new_page()
+        native_page.insert_text((72, 72), "Native evidence")
+        pixels = native_page.get_pixmap()
+        scanned_page = pdf.new_page()
+        scanned_page.insert_image(scanned_page.rect, pixmap=pixels)
+        pdf.new_page()
+        content = pdf.tobytes()
+
+    scanned_pages: list[int] = []
+
+    def recognize_page(page: pymupdf.Page) -> str:
+        scanned_pages.append(page.number + 1)
+        return "Recognized evidence"
+
+    monkeypatch.setattr(extraction, "ocr_pdf_page", recognize_page)
+    result = ingest_documents([("mixed.pdf", content)])
+
+    assert scanned_pages == [2]
+    assert [(chunk.source.page_number, chunk.text) for chunk in result.chunks] == [
+        (1, "Native evidence"),
+        (2, "Recognized evidence"),
+    ]
+    assert not result.issues
+
+
+def test_batch_routes_image_bytes_to_ocr(monkeypatch: pytest.MonkeyPatch) -> None:
+    image_bytes = b"sample image payload"
+    received: list[bytes] = []
+
+    def recognize_image(content: bytes) -> str:
+        received.append(content)
+        return "Image evidence"
+
+    monkeypatch.setattr(extraction, "ocr_image", recognize_image)
+    result = ingest_documents([("scan.PNG", image_bytes)])
+
+    assert received == [image_bytes]
+    chunk, = result.chunks
+    assert (chunk.source.filename, chunk.source.page_number, chunk.text) == (
+        "scan.PNG", None, "Image evidence"
+    )
+    assert not result.issues

@@ -12,8 +12,6 @@ dependencies = [
     "python-dotenv",
     "PyMuPDF",
     "langchain-text-splitters",
-    "Pillow",
-    "pytesseract",
 ]
 
 [project.optional-dependencies]

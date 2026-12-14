@@ -11,14 +11,14 @@ from dotenv import dotenv_values
 class Settings:
     """Machine-specific settings shared by application components."""
 
-    tesseract_cmd: str | None = None
+    tessdata_dir: str | None = None
 
 
 def load_settings(env_file: Path = Path(".env")) -> Settings:
     """Read settings, giving exported variables precedence over the file."""
     file_values = dotenv_values(env_file)
-    tesseract_cmd = os.environ.get(
-        "OMNISEARCH_TESSERACT_CMD",
-        file_values.get("OMNISEARCH_TESSERACT_CMD"),
+    tessdata_dir = os.environ.get(
+        "OMNISEARCH_TESSDATA_DIR",
+        file_values.get("OMNISEARCH_TESSDATA_DIR"),
     )
-    return Settings(tesseract_cmd=tesseract_cmd or None)
+    return Settings(tessdata_dir=tessdata_dir or None)

@@ -6,11 +6,14 @@ src/omnisearch/models.py
 src/omnisearch/ingestion/chunking.py
 src/omnisearch/ingestion/extraction.py
 src/omnisearch/ingestion/loaders.py
+src/omnisearch/ingestion/ocr.py
 src/omnisearch/ingestion/preprocessing.py
+src/omnisearch/ingestion/service.py
 src/omnisearch_ai.egg-info/PKG-INFO
 src/omnisearch_ai.egg-info/SOURCES.txt
 src/omnisearch_ai.egg-info/dependency_links.txt
 src/omnisearch_ai.egg-info/requires.txt
 src/omnisearch_ai.egg-info/top_level.txt
 tests/test_config.py
+tests/test_ingestion.py
 tests/test_models.py
