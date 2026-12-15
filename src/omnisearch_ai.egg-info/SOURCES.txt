@@ -2,6 +2,7 @@ README.md
 pyproject.toml
 src/omnisearch/__init__.py
 src/omnisearch/config.py
+src/omnisearch/embeddings.py
 src/omnisearch/models.py
 src/omnisearch/ingestion/chunking.py
 src/omnisearch/ingestion/extraction.py
@@ -9,6 +10,8 @@ src/omnisearch/ingestion/loaders.py
 src/omnisearch/ingestion/ocr.py
 src/omnisearch/ingestion/preprocessing.py
 src/omnisearch/ingestion/service.py
+src/omnisearch/ingestion/tables.py
+src/omnisearch/retrieval/dense_algorithms.py
 src/omnisearch_ai.egg-info/PKG-INFO
 src/omnisearch_ai.egg-info/SOURCES.txt
 src/omnisearch_ai.egg-info/dependency_links.txt
@@ -17,3 +20,4 @@ src/omnisearch_ai.egg-info/top_level.txt
 tests/test_config.py
 tests/test_ingestion.py
 tests/test_models.py
+tests/test_table_ingestion.py

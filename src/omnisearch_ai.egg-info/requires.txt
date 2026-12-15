@@ -1,6 +1,9 @@
 python-dotenv
 PyMuPDF
 langchain-text-splitters
+numpy
+sentence-transformers
+faiss-cpu
 
 [dev]
 pytest
