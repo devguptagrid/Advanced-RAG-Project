@@ -6,10 +6,10 @@ from typing import Literal
 from omnisearch.embeddings import SentenceTransformerEmbedder
 from omnisearch.models import Chunk, RankedResult
 from omnisearch.retrieval.dense_algorithms import DenseMetric
-from omnisearch.retrieval.dense_index import FaissFlatIndex, FaissIVFFlatIndex
+from omnisearch.retrieval.dense_index import FaissFlatIndex, FaissIVFFlatIndex, FaissPQIndex
 
 
-DenseIndexType = Literal["flat", "ivf_flat"]
+DenseIndexType = Literal["flat", "ivf_flat", "pq"]
 
 
 class DenseRetriever:
@@ -24,18 +24,28 @@ class DenseRetriever:
         index_type: DenseIndexType = "flat",
         nlist: int = 4,
         nprobe: int = 1,
+        subquantizers: int = 8,
+        bits_per_code: int = 8,
     ) -> None:
-        if index_type not in ("flat", "ivf_flat"):
+        if index_type not in ("flat", "ivf_flat", "pq"):
             raise ValueError(f"Unsupported dense index: {index_type!r}.")
 
         corpus = tuple(chunks)
         self._embedder = embedder
         vectors = embedder.embed_chunks(corpus)
         chunk_ids = [chunk.chunk_id for chunk in corpus]
-        self._index: FaissFlatIndex | FaissIVFFlatIndex
+        self._index: FaissFlatIndex | FaissIVFFlatIndex | FaissPQIndex
         if index_type == "ivf_flat":
             self._index = FaissIVFFlatIndex(
                 vectors, chunk_ids, metric=metric, nlist=nlist, nprobe=nprobe
+            )
+        elif index_type == "pq":
+            self._index = FaissPQIndex(
+                vectors,
+                chunk_ids,
+                metric=metric,
+                subquantizers=subquantizers,
+                bits_per_code=bits_per_code,
             )
         else:
             self._index = FaissFlatIndex(vectors, chunk_ids, metric=metric)
