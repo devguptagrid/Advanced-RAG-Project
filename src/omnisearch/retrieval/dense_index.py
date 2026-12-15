@@ -60,7 +60,9 @@ class _FaissIndex:
         if limit == 0:
             return []
 
-        with _limit_faiss_threads(enabled=isinstance(self._index, faiss.IndexPQ)):
+        with _limit_faiss_threads(
+            enabled=isinstance(self._index, (faiss.IndexPQ, faiss.IndexIVFPQ))
+        ):
             scores, rows = self._index.search(query_batch, limit)
         hits: list[RankedResult] = []
         for row, score in zip(rows[0], scores[0], strict=True):
@@ -100,6 +102,35 @@ def _train_and_add(index: faiss.Index, vectors: NDArray[np.float32]) -> None:
         index.add(vectors)
 
 
+def _validate_ivf_settings(nlist: int, nprobe: int) -> None:
+    if not 1 <= nprobe <= nlist:
+        raise ValueError("IVF requires 1 <= nprobe <= nlist.")
+
+
+def _validate_ivf_training(vector_count: int, nlist: int) -> None:
+    if vector_count < nlist:
+        raise ValueError("IVF training requires at least one vector per list.")
+
+
+def _validate_pq_settings(subquantizers: int, bits_per_code: int) -> None:
+    if subquantizers < 1:
+        raise ValueError("PQ requires at least one subquantizer.")
+    if not 1 <= bits_per_code <= 8:
+        raise ValueError("PQ bits per code must be between 1 and 8.")
+
+
+def _validate_pq_training(
+    vectors: NDArray[np.float32], subquantizers: int, bits_per_code: int
+) -> None:
+    if vectors.shape[1] % subquantizers != 0:
+        raise ValueError(
+            "The embedding dimension must be divisible by the number of subquantizers."
+        )
+    codebook_size = 2**bits_per_code
+    if len(vectors) < codebook_size:
+        raise ValueError(f"PQ training requires at least {codebook_size} vectors.")
+
+
 class FaissFlatIndex(_FaissIndex):
     """An in-memory exact index for one batch of chunk embeddings."""
 
@@ -123,8 +154,7 @@ class FaissIVFFlatIndex(_FaissIndex):
         nprobe: int = 1,
         metric: DenseMetric = "inner_product",
     ) -> None:
-        if not 1 <= nprobe <= nlist:
-            raise ValueError("IVF requires 1 <= nprobe <= nlist.")
+        _validate_ivf_settings(nlist, nprobe)
         self._nlist = nlist
         self._nprobe = nprobe
         super().__init__(vectors, chunk_ids, metric=metric)
@@ -132,8 +162,7 @@ class FaissIVFFlatIndex(_FaissIndex):
     def _build_index(
         self, vectors: NDArray[np.float32], metric: DenseMetric
     ) -> faiss.Index:
-        if len(vectors) < self._nlist:
-            raise ValueError("IVF training requires at least one vector per list.")
+        _validate_ivf_training(len(vectors), self._nlist)
 
         dimension = vectors.shape[1]
         quantizer = _flat_index(dimension, metric)
@@ -155,10 +184,7 @@ class FaissPQIndex(_FaissIndex):
         bits_per_code: int = 8,
         metric: DenseMetric = "inner_product",
     ) -> None:
-        if subquantizers < 1:
-            raise ValueError("PQ requires at least one subquantizer.")
-        if not 1 <= bits_per_code <= 8:
-            raise ValueError("PQ bits per code must be between 1 and 8.")
+        _validate_pq_settings(subquantizers, bits_per_code)
         self._subquantizers = subquantizers
         self._bits_per_code = bits_per_code
         super().__init__(vectors, chunk_ids, metric=metric)
@@ -166,14 +192,49 @@ class FaissPQIndex(_FaissIndex):
     def _build_index(
         self, vectors: NDArray[np.float32], metric: DenseMetric
     ) -> faiss.Index:
+        _validate_pq_training(vectors, self._subquantizers, self._bits_per_code)
         dimension = vectors.shape[1]
-        if dimension % self._subquantizers != 0:
-            raise ValueError("The embedding dimension must be divisible by the number of subquantizers.")
-        codebook_size = 2**self._bits_per_code
-        if len(vectors) < codebook_size:
-            raise ValueError(f"PQ training requires at least {codebook_size} vectors.")
 
         metric_type = faiss.METRIC_INNER_PRODUCT if metric == "inner_product" else faiss.METRIC_L2
         index = faiss.IndexPQ(dimension, self._subquantizers, self._bits_per_code, metric_type)
         _train_and_add(index, vectors)
+        return index
+
+
+class FaissIVFPQIndex(_FaissIndex):
+    """Search selected IVF lists using PQ codes for their stored vectors."""
+
+    def __init__(
+        self,
+        vectors: NDArray[np.float32],
+        chunk_ids: Sequence[str],
+        *,
+        nlist: int,
+        subquantizers: int,
+        nprobe: int = 1,
+        bits_per_code: int = 8,
+        metric: DenseMetric = "inner_product",
+    ) -> None:
+        _validate_ivf_settings(nlist, nprobe)
+        _validate_pq_settings(subquantizers, bits_per_code)
+        self._nlist = nlist
+        self._nprobe = nprobe
+        self._subquantizers = subquantizers
+        self._bits_per_code = bits_per_code
+        super().__init__(vectors, chunk_ids, metric=metric)
+
+    def _build_index(
+        self, vectors: NDArray[np.float32], metric: DenseMetric
+    ) -> faiss.Index:
+        _validate_ivf_training(len(vectors), self._nlist)
+        _validate_pq_training(vectors, self._subquantizers, self._bits_per_code)
+
+        dimension = vectors.shape[1]
+        quantizer = _flat_index(dimension, metric)
+        index = faiss.IndexIVFPQ(
+            quantizer, dimension, self._nlist, self._subquantizers, self._bits_per_code,
+            quantizer.metric_type,
+        )
+        _train_and_add(index, vectors)
+        index.nprobe = self._nprobe
         return index

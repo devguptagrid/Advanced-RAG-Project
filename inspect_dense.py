@@ -13,7 +13,7 @@ DOCUMENT_PATH = Path(__file__).resolve().parent / "ToolJet_Architecture_and_Note
 QUERY = "What is the frontend architecture?"
 TOP_K = 3
 METRIC: DenseMetric = "inner_product"
-INDEX_TYPE: DenseIndexType = "pq"
+INDEX_TYPE: DenseIndexType = "ivf_pq"
 NLIST = 2  # Number of lists to train when using IVF.
 NPROBE = 1  # Number of lists to search when using IVF.
 PQ_SUBQUANTIZERS = 8  # Number of blocks in each embedding.
@@ -56,10 +56,10 @@ def main() -> int:
         f"Indexed {len(result.chunks)} chunks | Index: {INDEX_TYPE} "
         f"| Metric: {METRIC} | Top K: {TOP_K}"
     )
-    if INDEX_TYPE == "ivf_flat":
+    if INDEX_TYPE in ("ivf_flat", "ivf_pq"):
         print(f"IVF lists to search: {NPROBE} of {NLIST}")
     score_label = "Cosine similarity" if METRIC == "inner_product" else "Squared L2 distance"
-    if INDEX_TYPE == "pq":
+    if INDEX_TYPE in ("pq", "ivf_pq"):
         print(f"PQ blocks: {PQ_SUBQUANTIZERS} | Bits per block: {PQ_BITS_PER_CODE}")
         score_label = (
             "Approximate inner product" if METRIC == "inner_product"
