@@ -1,8 +1,10 @@
 """Synthesize one answer from retrieved passages."""
 
+import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from omnisearch.models import Chunk, SourceReference
 
@@ -23,15 +25,15 @@ def generate_answer(
 ) -> GroundedAnswer:
     """Answer every part of the original question and resolve cited evidence IDs."""
     blocks: list[str] = []
-    sources: dict[str, SourceReference] = {}
+    passages: dict[str, Chunk] = {}
     remaining = max_context_chars
     for chunk in evidence:
-        label = f"S{len(sources) + 1}"
+        label = f"S{len(passages) + 1}"
         block = f"[{label}]\n{chunk.text}"
         if len(block) > remaining:
             break
         blocks.append(block)
-        sources[label] = chunk.source
+        passages[label] = chunk
         remaining -= len(block) + 2
 
     if not blocks:
@@ -55,5 +57,65 @@ def generate_answer(
     )
     answer = generate(prompt).strip()
     labels = dict.fromkeys(re.findall(r"\[(S\d+)\]", answer))
-    citations = {label: sources[label] for label in labels if label in sources}
+    citations = {label: passages[label].source for label in labels if label in passages}
+    if answer and not citations:
+        citations = _find_supporting_quotes(question, parts, context, passages, generate)
     return GroundedAnswer(answer, citations)
+
+
+def _find_supporting_quotes(
+    question: str,
+    parts: str,
+    context: str,
+    passages: dict[str, Chunk],
+    generate: Callable[[str], str],
+) -> dict[str, SourceReference]:
+    prompt = (
+        f"Source passages:\n{context}\n\n"
+        f"Question: {question}\n{parts}\n"
+        "Find a short excerpt in the passages that answers each part. Copy the words verbatim, "
+        "including the words immediately before the answer where useful. An excerpt can be a "
+        "sentence fragment or a list. Return one JSON array of pairs, like "
+        '[["S1", "exact source text"], ["S2", "another exact excerpt"]].'
+    )
+    response = generate(prompt).strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", response, re.IGNORECASE)
+    if fenced:
+        response = fenced.group(1)
+    try:
+        quotes = json.loads(response)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(quotes, list):
+        return {}
+
+    def normalize(text: str) -> str:
+        return " ".join(text.replace("\u200b", "").replace("●", " ").split()).casefold()
+
+    normalized = {label: normalize(chunk.text) for label, chunk in passages.items()}
+    citations: dict[str, SourceReference] = {}
+    for item in quotes:
+        quote = item[1] if isinstance(item, list) and len(item) == 2 else item
+        if not isinstance(quote, str):
+            continue
+        excerpt = normalize(quote)
+        if len(excerpt) < 12:
+            continue
+        for label, text in normalized.items():
+            if excerpt in text:
+                citations[label] = passages[label].source
+                break
+        else:
+            # Verify the excerpt independently of the label the model proposed.
+            words = excerpt.split()
+            label, matched_words = max(
+                (
+                    (key, SequenceMatcher(None, words, text.split(), autojunk=False)
+                     .find_longest_match().size)
+                    for key, text in normalized.items()
+                ),
+                key=lambda match: match[1],
+            )
+            if matched_words >= 6 and matched_words * 2 >= len(words):
+                citations[label] = passages[label].source
+    return citations

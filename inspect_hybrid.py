@@ -4,15 +4,14 @@ import sys
 from pathlib import Path
 
 from omnisearch.embeddings import SentenceTransformerEmbedder
-from omnisearch.generation.answer import generate_answer
 from omnisearch.generation.model import DEFAULT_GENERATION_MODEL, HuggingFaceTextGenerator
 from omnisearch.ingestion.service import ingest_documents
 from omnisearch.models import SourceReference
+from omnisearch.pipeline import run_query
 from omnisearch.retrieval.dense import DenseIndexType, DenseRetriever
 from omnisearch.retrieval.dense_algorithms import DenseMetric
 from omnisearch.retrieval.hybrid import FusionMethod, HybridRetriever
-from omnisearch.retrieval.query_retrieval import search_query_variants
-from omnisearch.retrieval.query_transform import QueryTransformMode, transform_query
+from omnisearch.retrieval.query_transform import QueryTransformMode
 from omnisearch.retrieval.rerank import DEFAULT_RERANKER_MODEL, CrossEncoderReranker
 from omnisearch.retrieval.sparse import SparseMethod, SparseRetriever
 
@@ -81,51 +80,22 @@ def main() -> int:
             dense_weight=DENSE_WEIGHT,
             reranker=reranker,
         )
-        query_search = None
         generator = None
-        if QUERY_TRANSFORM is None:
-            hits = hybrid.search(QUERY, top_k=TOP_K, candidate_k=CANDIDATE_K)
-        else:
+        if GENERATE_ANSWER or QUERY_TRANSFORM is not None:
             generator = HuggingFaceTextGenerator(GENERATION_MODEL)
-            queries = transform_query(
-                QUERY, generator.generate, mode=QUERY_TRANSFORM, max_variants=MAX_QUERY_VARIANTS
-            )
-            query_search = search_query_variants(
-                hybrid,
-                queries,
-                top_k=TOP_K,
-                candidate_k=CANDIDATE_K,
-                preserve_variant_coverage=QUERY_TRANSFORM == "decompose",
-            )
-            hits = query_search.hits
-
-        answer = None
-        if GENERATE_ANSWER:
-            evidence_ids = dict.fromkeys(hit.chunk_id for hit in hits)
-            subquestions: list[str] = []
-            if QUERY_TRANSFORM == "decompose" and query_search is not None:
-                subquestions = list(query_search.rankings)[1:]
-                subquestion_rankings = list(query_search.rankings.values())[1:]
-                # Add candidates in rank order across subquestions before filling the context.
-                for position in range(ANSWER_CANDIDATES_PER_SUBQUESTION):
-                    for ranking in subquestion_rankings:
-                        if position < len(ranking):
-                            evidence_ids.setdefault(ranking[position].chunk_id)
-            if generator is None:
-                generator = HuggingFaceTextGenerator(GENERATION_MODEL)
-            next_chunk_by_id = {
-                chunk.chunk_id: following
-                for chunk, following in zip(result.chunks, result.chunks[1:])
-                if chunk.source == following.source
-            }
-            evidence = []
-            for chunk_id in evidence_ids:
-                evidence.append(hybrid.get_chunk(chunk_id))
-                # Keep continuations such as lists cut at a chunk boundary on the same page.
-                following = next_chunk_by_id.get(chunk_id)
-                if following is not None and following.chunk_id not in evidence_ids:
-                    evidence.append(following)
-            answer = generate_answer(QUERY, evidence, generator.generate, subquestions=subquestions)
+        query_result = run_query(
+            QUERY,
+            hybrid,
+            result.chunks,
+            generate=generator.generate if generator is not None else None,
+            include_answer=GENERATE_ANSWER,
+            query_transform=QUERY_TRANSFORM,
+            max_query_variants=MAX_QUERY_VARIANTS,
+            top_k=TOP_K,
+            candidate_k=CANDIDATE_K,
+            answer_candidates_per_subquestion=ANSWER_CANDIDATES_PER_SUBQUESTION,
+        )
+        hits, query_search, answer = query_result.hits, query_result.query_search, query_result.answer
     except ValueError as exc:
         print(f"Hybrid search configuration error: {exc}", file=sys.stderr)
         return 1
