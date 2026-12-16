@@ -7,12 +7,12 @@ from omnisearch.embeddings import SentenceTransformerEmbedder
 from omnisearch.ingestion.service import ingest_documents
 from omnisearch.retrieval.dense import DenseIndexType, DenseRetriever
 from omnisearch.retrieval.dense_algorithms import DenseMetric
-from omnisearch.retrieval.hybrid import HybridRetriever
+from omnisearch.retrieval.hybrid import FusionMethod, HybridRetriever
 from omnisearch.retrieval.sparse import SparseMethod, SparseRetriever
 
 
 DOCUMENT_PATH = Path(__file__).resolve().parent / "From Data to Box Office_ A Producer’s Playbook for Profitable Movies (6).pdf"
-QUERY = "In what time range is horror movie concentrated?"
+QUERY = "What is the runtime of horror movies?"
 DENSE_INDEX: DenseIndexType = "flat"  # Options: "flat", "ivf_flat", "pq", "ivf_pq".
 DENSE_METRIC: DenseMetric = "inner_product"  # Options: "inner_product", "l2".
 NLIST = 2  # Number of lists to train for IVF indexes.
@@ -22,7 +22,9 @@ PQ_BITS_PER_CODE = 2  # Keep the codebooks small for this sample document.
 SPARSE_METHOD: SparseMethod = "bm25"  # Options: "bm25", "tfidf".
 CANDIDATE_K = 8
 TOP_K = 1
+FUSION_METHOD: FusionMethod = "weighted"  # Options: "rrf", "weighted".
 RRF_RANK_CONSTANT = 60
+DENSE_WEIGHT = 0.5  # For weighted fusion, sparse gets 1 - DENSE_WEIGHT.
 
 
 def main() -> int:
@@ -51,7 +53,13 @@ def main() -> int:
             bits_per_code=PQ_BITS_PER_CODE,
         )
         sparse = SparseRetriever(result.chunks, method=SPARSE_METHOD)
-        hybrid = HybridRetriever(dense, sparse, rank_constant=RRF_RANK_CONSTANT)
+        hybrid = HybridRetriever(
+            dense,
+            sparse,
+            rank_constant=RRF_RANK_CONSTANT,
+            fusion_method=FUSION_METHOD,
+            dense_weight=DENSE_WEIGHT,
+        )
         hits = hybrid.search(QUERY, top_k=TOP_K, candidate_k=CANDIDATE_K)
     except ValueError as exc:
         print(f"Hybrid search configuration error: {exc}", file=sys.stderr)
@@ -62,7 +70,13 @@ def main() -> int:
         f"Indexed {len(result.chunks)} chunks | Dense: {DENSE_INDEX} ({DENSE_METRIC}) "
         f"| Sparse: {SPARSE_METHOD}"
     )
-    print(f"Candidates per retriever: {CANDIDATE_K} | Top K: {TOP_K} | RRF k: {RRF_RANK_CONSTANT}")
+    print(f"Candidates per retriever: {CANDIDATE_K} | Top K: {TOP_K}")
+    if FUSION_METHOD == "weighted":
+        print(f"Weighted fusion | Dense: {DENSE_WEIGHT:.0%} | Sparse: {1 - DENSE_WEIGHT:.0%}")
+        score_label = "Weighted fusion score"
+    else:
+        print(f"RRF rank constant: {RRF_RANK_CONSTANT}")
+        score_label = "RRF score"
     if DENSE_INDEX in ("ivf_flat", "ivf_pq"):
         print(f"IVF lists to search: {NPROBE} of {NLIST}")
     if DENSE_INDEX in ("pq", "ivf_pq"):
@@ -72,7 +86,7 @@ def main() -> int:
         location = chunk.source.filename
         if chunk.source.page_number is not None:
             location += f", page {chunk.source.page_number}"
-        print(f"\n--- Rank {hit.rank} | {location} | RRF score: {hit.score:.5f} ---")
+        print(f"\n--- Rank {hit.rank} | {location} | {score_label}: {hit.score:.5f} ---")
         print(chunk.text)
     return 0
 
