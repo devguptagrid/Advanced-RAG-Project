@@ -5,6 +5,7 @@ from typing import Literal
 from omnisearch.models import Chunk, RankedResult
 from omnisearch.retrieval.dense import DenseRetriever
 from omnisearch.retrieval.fusion import reciprocal_rank_fusion, weighted_score_fusion
+from omnisearch.retrieval.rerank import CrossEncoderReranker
 from omnisearch.retrieval.sparse import SparseRetriever
 
 
@@ -22,6 +23,7 @@ class HybridRetriever:
         rank_constant: int = 60,
         fusion_method: FusionMethod = "rrf",
         dense_weight: float = 0.5,
+        reranker: CrossEncoderReranker | None = None,
     ) -> None:
         if fusion_method not in ("rrf", "weighted"):
             raise ValueError(f"Unsupported fusion method: {fusion_method!r}.")
@@ -34,6 +36,7 @@ class HybridRetriever:
         self._rank_constant = rank_constant
         self._fusion_method = fusion_method
         self._dense_weight = dense_weight
+        self._reranker = reranker
 
     def search(
         self, query: str, *, top_k: int = 5, candidate_k: int | None = None
@@ -48,14 +51,21 @@ class HybridRetriever:
 
         dense_hits = self._dense.search(query, top_k=candidate_k)
         sparse_hits = self._sparse.search(query, top_k=candidate_k)
+        fusion_top_k = candidate_k if self._reranker is not None else top_k
         if self._fusion_method == "weighted":
-            return weighted_score_fusion(
+            hits = weighted_score_fusion(
                 [dense_hits, sparse_hits],
                 [self._dense_weight, 1 - self._dense_weight],
-                top_k=top_k,
+                top_k=fusion_top_k,
             )
-        return reciprocal_rank_fusion(
-            [dense_hits, sparse_hits], top_k=top_k, rank_constant=self._rank_constant
+        else:
+            hits = reciprocal_rank_fusion(
+                [dense_hits, sparse_hits], top_k=fusion_top_k, rank_constant=self._rank_constant
+            )
+        if self._reranker is None:
+            return hits
+        return self._reranker.rerank(
+            query, [self.get_chunk(hit.chunk_id) for hit in hits], top_k=top_k
         )
 
     def get_chunk(self, chunk_id: str) -> Chunk:
